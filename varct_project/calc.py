@@ -1,0 +1,146 @@
+import math  # Импортирует стандартный модуль математических функций[cite: 133]
+import numpy as np  # Импортирует библиотеку NumPy под псевдонимом np для работы с векторами[cite: 133]
+
+
+def atmosphere_density(alt_m: float, body_cfg: dict) -> float:  # Вычисляет плотность атмосферы на заданной высоте[cite: 133]
+    if alt_m >= body_cfg["atm_height"]:  # Если высота равна или превышает границу атмосферы[cite: 133]
+        return 0.0  # Плотность равна 0 (вакуум)[cite: 133]
+    h = max(0.0, alt_m)  # Защита от отрицательной высоты (приравнивает к 0)[cite: 133]
+    return body_cfg["rho0"] * math.exp(-h / body_cfg["scale_height"])  # Экспоненциальный закон плотности ρ(h) = ρ0 * exp(-h/H)[cite: 133]
+
+
+def hyperbolic_flyby(rp_m: float, v_inf_ms: float, mu_secondary: float) -> tuple[float, float]:  # Расчёт параметров гиперболического облёта[cite: 133]
+    """Возвращает (эксцентриситет e, угол отклонения δ в градусах)."""  # Документация функции[cite: 133]
+    e = 1.0 + rp_m * (v_inf_ms ** 2) / mu_secondary  # Эксцентриситет гиперболы по радиусу перицентра и скорости на бесконечности[cite: 133]
+    delta_deg = math.degrees(2.0 * math.asin(1.0 / e))  # Угол отклонения вектора скорости δ в градусах[cite: 133]
+    return e, delta_deg  # Возвращает эксцентриситет и угол отклонения[cite: 133]
+
+
+def pitch_program_rad(alt_m: float) -> float:  # Программа угла тангажа от высоты полёта[cite: 133]
+    """Угол тангажа к горизонту (90° — вертикально, 0° — горизонтально)."""  # Документация[cite: 133]
+    if alt_m < 960.0:  # На участке до 960 м[cite: 133]
+        return math.radians(90.0)  # Ракета летит строго вертикально (90° в радианах)[cite: 133]
+    turn = min(1.0, (alt_m - 960.0) / 32000.0)  # Нормированный прогресс разворота от 0 до 1 (заканчивается на 32 960 м)[cite: 133]
+    return math.radians(max(0.0, 90.0 * (1.0 - (turn ** 0.60))))  # Плавный степенной разворот от 90° к 0° в радианах[cite: 133]
+
+
+# Реальная схема выведения Kerbal X (asparagus staging), восстановленная по kx1253.csv  # Комментарий к таблице ступеней[cite: 133]
+ASCENT_STAGES = [  # Список словарей, описывающих фазы работы двигателей и сброса блоков[cite: 133]
+    {"t_end": 14.54,  "mdot": 904.8, "thrust_sl": 2580000.0, "thrust_vac": 2790000.0, "drop_mass": 5700.0},  # Фаза 1: до 14.54 с[cite: 133]
+    {"t_end": 30.16,  "mdot": 767.3, "thrust_sl": 2210000.0, "thrust_vac": 2380000.0, "drop_mass": 5700.0},  # Фаза 2: до 30.16 с[cite: 133]
+    {"t_end": 49.94,  "mdot": 630.8, "thrust_sl": 1840000.0, "thrust_vac": 1970000.0, "drop_mass": 5700.0},  # Фаза 3: до 49.94 с[cite: 133]
+    {"t_end": 95.00,  "mdot": 493.3, "thrust_sl": 1379000.0, "thrust_vac": 1500000.0, "drop_mass": 0.0},     # Фаза 4: до 95.00 с[cite: 133]
+    {"t_end": 129.02, "mdot": 412.5, "thrust_sl": 1153000.0, "thrust_vac": 1254000.0, "drop_mass": 0.0},     # Фаза 5: до 129.02 с[cite: 133]
+]  # Конец списка фаз[cite: 133]
+
+
+def _accel(  # Внутренняя функция расчёта полного ускорения в заданной точке траектории[cite: 133]
+    r: np.ndarray,  # Вектор положения (x, y, z), м[cite: 133]
+    v: np.ndarray,  # Вектор скорости (vx, vy, vz), м/с[cite: 133]
+    mass: float,  # Текущая масса ракеты, кг[cite: 133]
+    thrust_mag: float,  # Модуль силы тяги, Н[cite: 133]
+    cd: float,  # Коэффициент сопротивления[cite: 133]
+    area: float,  # Площадь миделева сечения, м²[cite: 133]
+    body_cfg: dict,  # Словарь с параметрами планеты[cite: 133]
+) -> tuple[np.ndarray, float, float, float, float]:  # Возвращает (ускорение, |g|, |a_drag|, q_dyn, pitch)[cite: 133]
+    r_norm = float(np.linalg.norm(r))  # Длина радиус-вектора (расстояние от центра планеты)[cite: 133]
+    a_grav = -body_cfg["mu_primary"] * r / (r_norm ** 3)  # Вектор гравитационного ускорения -μ*r/|r|³[cite: 133]
+    alt_m = r_norm - body_cfg["r_primary"]  # Высота над поверхностью планеты[cite: 133]
+    rho = atmosphere_density(alt_m, body_cfg)  # Плотность атмосферы на этой высоте[cite: 133]
+    v_norm = float(np.linalg.norm(v))  # Модуль вектора скорости[cite: 133]
+    q_dyn = 0.5 * rho * (v_norm ** 2)  # Скоростной напор q = ρ*v²/2[cite: 133]
+
+    if rho > 0.0 and v_norm > 1e-6:  # Если аппарат в атмосфере и движется[cite: 133]
+        f_drag = cd * q_dyn * area  # Модуль силы аэродинамического сопротивления[cite: 133]
+        a_drag = -(f_drag / mass) * (v / v_norm)  # Вектор ускорения торможения (против скорости)[cite: 133]
+    else:  # В вакууме или при нулевой скорости[cite: 133]
+        a_drag = np.zeros(3, dtype=float)  # Сопротивление равно нулевому вектору[cite: 133]
+
+    up = r / r_norm  # Единичный вектор «вверх» (от центра планеты)[cite: 133]
+    horiz = np.array([-up[1], up[0], 0.0], dtype=float)  # Горизонтальный вектор в плоскости экватора (перпендикулярно up)[cite: 133]
+    horiz_norm = float(np.linalg.norm(horiz))  # Длина горизонтального вектора[cite: 133]
+    if horiz_norm > 1e-6:  # Если длина не нулевая[cite: 133]
+        horiz /= horiz_norm  # Нормирует горизонтальный вектор до единичной длины[cite: 133]
+
+    pitch = pitch_program_rad(alt_m)  # Получает текущий угол тангажа по высоте[cite: 133]
+    thrust_dir = math.sin(pitch) * up + math.cos(pitch) * horiz  # Единичный вектор направления тяги[cite: 133]
+    a_thrust = (thrust_mag / mass) * thrust_dir if thrust_mag > 0.0 else np.zeros(3, dtype=float)  # Вектор ускорения от тяги[cite: 133]
+
+    a_total = a_grav + a_drag + a_thrust  # Суммарный вектор ускорения[cite: 133]
+    return a_total, float(np.linalg.norm(a_grav)), float(np.linalg.norm(a_drag)), q_dyn, pitch  # Возвращает ускорение и доп. параметры[cite: 133]
+
+
+def run_simulation(cfg: dict, sim_duration_s: float = 130.0, init_alt_m: float = 96.0, init_mass_t: float = 128.955) -> dict:  # Основная функция симуляции выведения[cite: 133]
+    """Численное моделирование участка выведения (RK4) с калибровкой под kx1253.csv."""  # Документация[cite: 133]
+    body_cfg = cfg["bodies"][cfg["mode"]]  # Выбирает параметры текущей планеты из конфига[cite: 133]
+    g0 = cfg["g0"]  # Стандартное ускорение свободного падения[cite: 133]
+
+    dt = 0.1  # Шаг интегрирования по времени, с[cite: 133]
+    cd = 0.10  # Откалиброванный коэффициент сопротивления[cite: 133]
+    area = 10.2  # Площадь поперечного сечения, м²[cite: 133]
+    thrust_scale = 0.89  # Калибровочный множитель тяги[cite: 133]
+
+    r = np.array([body_cfg["r_primary"] + init_alt_m, 0.0, 0.0], dtype=float)  # Начальный вектор положения на старте[cite: 133]
+    v = np.array([0.0, body_cfg["rot_speed_eq"], 0.0], dtype=float)  # Начальная скорость равна скорости вращения планеты[cite: 133]
+    mass = init_mass_t * 1000.0  # Переводит начальную массу из тонн в килограммы[cite: 133]
+
+    t = 0.0  # Начальное время симуляции[cite: 133]
+    stage_idx = 0  # Индекс текущей фазы из ASCENT_STAGES[cite: 133]
+    dv_grav_loss = 0.0  # Накопитель гравитационных потерь скорости[cite: 133]
+    dv_aero_loss = 0.0  # Накопитель аэродинамических потерь скорости[cite: 133]
+
+    out = {  # Словарь для сохранения истории всех параметров симуляции[cite: 133]
+        "t": [], "x": [], "y": [], "z": [],  # Время и координаты[cite: 133]
+        "alt_m": [], "v_ms": [], "mass_t": [],  # Высота, скорость и масса[cite: 133]
+        "q_dyn_pa": [], "overload_g": [],  # Скоростной напор и перегрузка[cite: 133]
+        "dv_grav_loss": 0.0, "dv_aero_loss": 0.0,  # Итоговые потери скорости[cite: 133]
+    }  # Конец инициализации словаря[cite: 133]
+
+    while t <= sim_duration_s + 1e-6:  # Цикл по времени до конца участка выведения[cite: 133]
+        r_norm = float(np.linalg.norm(r))  # Текущее расстояние до центра планеты[cite: 133]
+        alt_m = r_norm - body_cfg["r_primary"]  # Текущая высота над поверхностью[cite: 133]
+        v_norm = float(np.linalg.norm(v))  # Текущий модуль скорости[cite: 133]
+
+        if stage_idx < len(ASCENT_STAGES) and t >= ASCENT_STAGES[stage_idx]["t_end"]:  # Если закончилась текущая фаза[cite: 133]
+            mass -= ASCENT_STAGES[stage_idx]["drop_mass"]  # Сбрасывает массу отделившихся блоков[cite: 133]
+            stage_idx += 1  # Переходит к следующей фазе[cite: 133]
+
+        if stage_idx < len(ASCENT_STAGES):  # Если ещё есть активная фаза[cite: 133]
+            sc = ASCENT_STAGES[stage_idx]  # Словарь параметров текущей фазы[cite: 133]
+            atm_ratio = atmosphere_density(alt_m, body_cfg) / body_cfg["rho0"] if body_cfg["rho0"] > 0 else 0.0  # Доля плотности атмосферы[cite: 133]
+            thrust_mag = thrust_scale * (sc["thrust_vac"] + (sc["thrust_sl"] - sc["thrust_vac"]) * atm_ratio)  # Интерполированная тяга с калибровкой[cite: 133]
+            mdot = sc["mdot"]  # Массовый расход топлива текущей фазы[cite: 133]
+        else:  # Если все фазы завершились[cite: 133]
+            thrust_mag, mdot = 0.0, 0.0  # Двигатель выключен[cite: 133]
+
+        k1_r = v  # Коэффициент k1 для координаты (метод РК4)[cite: 133]
+        k1_v, g_mag, d_mag, q_dyn, pitch = _accel(r, v, mass, thrust_mag, cd, area, body_cfg)  # Коэффициент k1 для скорости + доп. величины[cite: 133]
+        k2_r = v + 0.5 * dt * k1_v  # Коэффициент k2 для координаты[cite: 133]
+        k2_v, _, _, _, _ = _accel(r + 0.5 * dt * k1_r, k2_r, mass, thrust_mag, cd, area, body_cfg)  # Коэффициент k2 для скорости[cite: 133]
+        k3_r = v + 0.5 * dt * k2_v  # Коэффициент k3 для координаты[cite: 133]
+        k3_v, _, _, _, _ = _accel(r + 0.5 * dt * k2_r, k3_r, mass, thrust_mag, cd, area, body_cfg)  # Коэффициент k3 для скорости[cite: 133]
+        k4_r = v + dt * k3_v  # Коэффициент k4 для координаты[cite: 133]
+        k4_v, _, _, _, _ = _accel(r + dt * k3_r, k4_r, mass, thrust_mag, cd, area, body_cfg)  # Коэффициент k4 для скорости[cite: 133]
+
+        out["t"].append(t)  # Записывает время[cite: 133]
+        out["x"].append(r[0])  # Записывает координату X[cite: 133]
+        out["y"].append(r[1])  # Записывает координату Y[cite: 133]
+        out["z"].append(r[2])  # Записывает координату Z[cite: 133]
+        out["alt_m"].append(alt_m)  # Записывает высоту[cite: 133]
+        out["v_ms"].append(v_norm)  # Записывает скорость[cite: 133]
+        out["mass_t"].append(mass / 1000.0)  # Записывает массу в тоннах[cite: 133]
+        out["q_dyn_pa"].append(q_dyn)  # Записывает скоростной напор[cite: 133]
+        out["overload_g"].append(float(np.linalg.norm(k1_v)) / g0)  # Записывает перегрузку в g[cite: 133]
+
+        if thrust_mag > 0.0:  # Если двигатели работают[cite: 133]
+            dv_grav_loss += g_mag * math.sin(pitch) * dt  # Интегрирует гравитационные потери[cite: 133]
+            dv_aero_loss += d_mag * dt  # Интегрирует аэродинамические потери[cite: 133]
+
+        r = r + (dt / 6.0) * (k1_r + 2.0 * k2_r + 2.0 * k3_r + k4_r)  # Шаг РК4 для координаты[cite: 133]
+        v = v + (dt / 6.0) * (k1_v + 2.0 * k2_v + 2.0 * k3_v + k4_v)  # Шаг РК4 для скорости[cite: 133]
+        mass -= mdot * dt  # Уменьшает массу на количество сгоревшего топлива за шаг dt[cite: 133]
+        t += dt  # Увеличивает текущее время на шаг dt[cite: 133]
+
+    out["dv_grav_loss"] = dv_grav_loss  # Сохраняет итоговые гравитационные потери[cite: 133]
+    out["dv_aero_loss"] = dv_aero_loss  # Сохраняет итоговые аэродинамические потери[cite: 133]
+    return out  # Возвращает словарь с результатами симуляции[cite: 133]

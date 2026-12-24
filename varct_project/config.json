@@ -1,0 +1,87 @@
+{
+  "mode": "stock_kerbin",
+  "dt_orbit_s": 10.0,
+  "dt_atm_s": 0.5,
+  "g0": 9.80665,
+  "telemetry_csv": "kx1253.csv",
+  "output_dir": "plots_gost",
+  "bodies": {
+    "stock_kerbin": {
+      "primary_name": "Kerbin",
+      "secondary_name": "Mun",
+      "mu_primary": 3.5316e12,
+      "r_primary": 600000.0,
+      "atm_height": 70000.0,
+      "rho0": 1.225,
+      "scale_height": 5600.0,
+      "rot_speed_eq": 174.97,
+      "mu_secondary": 6.5138398e10,
+      "r_secondary": 200000.0,
+      "secondary_orbit_r": 12000000.0,
+      "secondary_phase0_rad": 1.15
+    },
+    "rss_earth": {
+      "primary_name": "Earth",
+      "secondary_name": "Moon",
+      "mu_primary": 3.986004418e14,
+      "r_primary": 6371000.0,
+      "atm_height": 140000.0,
+      "rho0": 1.225,
+      "scale_height": 8500.0,
+      "rot_speed_eq": 465.1,
+      "mu_secondary": 4.90487e12,
+      "r_secondary": 1737400.0,
+      "secondary_orbit_r": 384400000.0,
+      "secondary_phase0_rad": 0.9
+    }
+  },
+  "stages": [
+    {
+      "name": "Ступень 1 (Кербал X — старт и выведение)",
+      "dry_mass": 24021.0,
+      "fuel_mass": 90011.0,
+      "cd": 0.35,
+      "area": 10.2,
+      "engines": [
+        {
+          "name": "RE-M3 Mainsail",
+          "count": 1,
+          "thrust_vac": 1500000.0,
+          "thrust_sl": 1379032.0,
+          "isp_vac": 310.0,
+          "isp_sl": 285.0
+        }
+      ]
+    },
+    {
+      "name": "Ступень 2 (Орбитальный блок / TLI)",
+      "dry_mass": 183.0,
+      "fuel_mass": 11000.0,
+      "cd": 0.3,
+      "area": 4.9,
+      "engines": [
+        {
+          "name": "Орбитальный двигатель",
+          "count": 1,
+          "thrust_vac": 250000.0,
+          "thrust_sl": 200000.0,
+          "isp_vac": 350.0,
+          "isp_sl": 290.0
+        }
+      ]
+    },
+    {
+      "name": "Спускаемая капсула",
+      "dry_mass": 3020.0,
+      "fuel_mass": 720.0,
+      "cd": 0.85,
+      "area": 4.9,
+      "engines": []
+    }
+  ],
+  "parachute": {
+    "deploy_alt_m": 5400.0,
+    "cd_deployed": 1.75,
+    "area_deployed": 420.0
+  }
+}
